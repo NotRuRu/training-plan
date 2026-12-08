@@ -330,24 +330,40 @@ textarea:focus {
 
 /* ----- Popups (bottom sheets) ----- */
 
+/* Popups are centered. Lists of options (the action sheet) use .modal-bottom
+   and slide up from the bottom instead. 
+*/
 .modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 50;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
+  padding: calc(var(--safe-top) + var(--space-lg)) var(--space-lg) calc(var(--safe-bottom) + var(--space-lg));
   background: var(--color-overlay);
 }
 
 .sheet {
   width: 100%;
+  max-width: 420px;
+  max-height: 100%;
+  padding: var(--radius-sheet) var(--space-lg);
+  overflow: auto;
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface);
+}
+
+.modal-bottom {
+  align-items: flex-end;
+  padding: 0;
+}
+
+.modal-bottom .sheet {
   max-width: var(--content-width);
   max-height: 90vh;
   padding: var(--radius-sheet) var(--space-lg) calc(var(--radius-sheet) + var(--safe-bottom));
-  overflow: auto;
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
-  background: var(--color-surface);
 }
 
 .sheet label {

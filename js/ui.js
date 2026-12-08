@@ -4,15 +4,41 @@
 import { escapeHtml } from './utils.js';
 
 /**
- * Opens a popup that slides up from the bottom.
+ * Opens a popup. `position` is 'center' (dialogs: forms, summaries, alerts) or
+ * 'bottom' (a list of options, which is easier to reach with a thumb).
  * Returns { backdrop, close }. Give `backdrop.onclick` your own click handling.
  */
-export function createModal(innerHtml, { tagName = 'div', sheetClass = '' } = {}) {
+export function createModal(innerHtml, { tagName = 'div', sheetClass = '', position = 'center' } = {}) {
   const backdrop = document.createElement('div');
-  backdrop.className = 'modal-backdrop';
+  backdrop.className = 'modal-backdrop' + (position === 'bottom' ? ' modal-bottom' : '');
   backdrop.innerHTML = `<${tagName} class="sheet ${sheetClass}">${innerHtml}</${tagName}>`;
   document.body.appendChild(backdrop);
-  return { backdrop, close: () => backdrop.remove() };
+
+  // A centered popup should stay centered in what you can SEE. When the on-screen keyboard
+  // opens, the visible area shrinks, so follow it (otherwise the Save button can hide behind the keys).
+  const viewport = window.visualViewport;
+  let stopFollowing = () => {};
+  if (position === 'center' && viewport) {
+    const fit = () => {
+      backdrop.style.top = viewport.offsetTop + 'px';
+      backdrop.style.height = viewport.height + 'px';
+    };
+    fit();
+    viewport.addEventListener('resize', fit);
+    viewport.addEventListener('scroll', fit);
+    stopFollowing = () => {
+      viewport.removeEventListener('resize', fit);
+      viewport.removeEventListener('scroll', fit);
+    };
+  }
+
+  return {
+    backdrop,
+    close: () => {
+      stopFollowing();
+      backdrop.remove();
+    },
+  };
 }
 
 /** True when the click was on the dark background or on a button marked data-action="close". */
@@ -86,7 +112,7 @@ export function showActionSheet(title, actions) {
   const { backdrop, close } = createModal(`
     <h2>${escapeHtml(title)}</h2>
     ${buttons.join('')}
-    <button class="button-secondary" data-action="close">Cancel</button>`);
+    <button class="button-secondary" data-action="close">Cancel</button>`,{ position: 'bottom' });
 
   backdrop.onclick = event => {
     if (isCloseClick(event, backdrop)) return close();

@@ -117,7 +117,7 @@ export function showCalendarPopup() {
     <div class="calendar-weekdays">${WEEKDAY_LETTERS.map(letter => `<span>${letter}</span>`).join('')}</div>
     <div class="calendar-scroll">${months}</div>
     <div class="calendar-info">Tap a day with a ✓ to see what you did.</div>`,
-  { sheetClass: 'calendar-sheet' });
+  { sheetClass: 'calendar-sheet', position: 'bottom' });
 
   const scroller = backdrop.querySelector('.calendar-scroll');
   scroller.scrollTop = scroller.scrollHeight;   // start on the current month
