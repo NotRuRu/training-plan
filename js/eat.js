@@ -1,7 +1,7 @@
 // The Eat tab: meal cards with tag filters, and the shopping list.
 
 import { state, saveData } from './state.js';
-import { select, createId, escapeHtml } from './utils.js';
+import { select, createId, escapeHtml, decimalMarkFor, toInputText } from './utils.js';
 import { MEAL_TAGS, CURRENCIES } from './constants.js';
 import { showForm } from './ui.js';
 import { getSegmentView, registerRenderer } from './navigation.js';
@@ -163,11 +163,12 @@ function showCurrencyForm() {
 }
 
 function showItemForm(item) {
+  const decimalMark = decimalMarkFor(state.data.currency || 'EUR');
   showForm({
     title: item ? 'Edit item' : 'Add item',
     fields: [
       { name: 'name', label: 'Item', value: item?.name || '' },
-      { name: 'price', label: 'Price', type: 'number', value: item?.price ?? '' },
+      { name: 'price', label: 'Price', type: 'decimal', decimalMark, value: item ? toInputText(item.price, decimalMark) : '' },
     ],
     onSave: values => {
       if (!values.name) return;

@@ -1,7 +1,7 @@
 // Popups that every screen uses: a form (with Save / Delete / Cancel),
 // a list of actions, and the plain popup frame they are built from.
 
-import { escapeHtml } from './utils.js';
+import { escapeHtml, parseDecimal } from './utils.js';
 
 /**
  * Opens a popup. `position` is 'center' (dialogs: forms, summaries, alerts) or
@@ -57,15 +57,19 @@ function renderField(field) {
   } else if (field.type === 'textarea') {
     control = `<textarea name="${name}" rows="5">${escapeHtml(field.value)}</textarea>`;
   } else {
-    const numberAttributes = field.type === 'number' ? 'step="any" inputmode="decimal"' : '';
-    control = `<input name="${name}" type="${field.type || 'text'}" ${numberAttributes} value="${escapeHtml(field.value)}">`;
+    // 'decimal' is a text box with the decimal keypad, so a comma can be typed (type="number" refuses it on many phones)
+    const numberAttributes = field.type === 'number' ? 'step="any" inputmode="decimal"'
+      : field.type === 'decimal' ? 'inputmode="decimal" autocomplete="off"' : '';
+    const inputType = field.type === 'decimal' ? 'text' : (field.type || 'text');
+    control = `<input name="${name}" type="${inputType}" ${numberAttributes} value="${escapeHtml(field.value)}">`;
   }
   return `<label>${escapeHtml(field.label)}${control}</label>`;
 }
 
 /**
  * A form popup.
- *   fields:   [{ name, label, type: 'text' | 'number' | 'select' | 'textarea', value, options }]
+ *   fields:   [{ name, label, type: 'text' | 'number' | 'decimal' | 'select' | 'textarea', value, options, decimalMark }]
+ *             'decimal' accepts a comma or a period; `decimalMark` (',' or '.') is the one that means cents for this person
  *   onSave:   called with an object of the typed values, keyed by field name
  *   onDelete: optional. Adds a Delete button (with a confirmation).
  */
@@ -91,7 +95,9 @@ export function showForm({ title, fields, onSave, onDelete }) {
     const values = {};
     fields.forEach(field => {
       const text = backdrop.querySelector(`[name="${field.name}"]`).value;
-      values[field.name] = field.type === 'number' ? (parseFloat(text) || 0) : text.trim();
+      if (field.type === 'number') values[field.name] = parseFloat(text) || 0;
+      else if (field.type === 'decimal') values[field.name] = parseDecimal(text, field.decimalMark);
+      else values[field.name] = text.trim();
     });
     close();
     onSave(values);
@@ -112,7 +118,8 @@ export function showActionSheet(title, actions) {
   const { backdrop, close } = createModal(`
     <h2>${escapeHtml(title)}</h2>
     ${buttons.join('')}
-    <button class="button-secondary" data-action="close">Cancel</button>`,{ position: 'bottom' });
+    <button class="button-secondary" data-action="close">Cancel</button>`,
+  { position: 'bottom' });
 
   backdrop.onclick = event => {
     if (isCloseClick(event, backdrop)) return close();

@@ -77,3 +77,59 @@ export function toFiniteNumber(value, fallback = 0) {
   const number = Number(value);
   return Number.isFinite(number) ? number : fallback;
 }
+
+/* ----- Typing prices and other decimals: "9,65" and "9.65" both work ----- */
+
+// Currencies of countries that write cents after a comma (9,65) and thousands after a period (1.000).
+const COMMA_DECIMAL_CURRENCIES = new Set([
+  'BRL', 'CZK', 'DKK', 'EUR', 'GEL', 'HUF', 'IDR', 'NOK', 'PLN', 'RON', 'RUB', 'SEK', 'TRY', 'VND', 'ZAR',
+]);
+
+/** The character that starts the cents for this currency: "," (9,65) or "." (9.65).
+ *  A comma when the currency's country uses one, or when the phone's language does. */
+export function decimalMarkFor(currency, locale = undefined) {
+  if (COMMA_DECIMAL_CURRENCIES.has(currency)) return ',';
+  try {
+    const parts = new Intl.NumberFormat(locale, { style: 'currency', currency }).formatToParts(1.1);
+    return parts.find(part => part.type === 'decimal')?.value === ',' ? ',' : '.';
+  } catch (error) {
+    return '.';
+  }
+}
+
+/** A number as it is typed in the price box: 9.65 -> "9,65" for euro, "9.65" for dollars. */
+export const toInputText = (number, decimalMark) => String(number).replace('.', decimalMark);
+
+/**
+ * Reads a typed number that may use a comma or a period for the cents.
+ *   "9,65" "9.65"          -> 9.65
+ *   "1.234,56" "1,234.56"  -> 1234.56   (when both show up, the LAST one is the cents)
+ *   "100.000" in euro      -> 100000    (a lone mark followed by exactly 3 digits is a thousands
+ *                                        separator unless it is YOUR decimal mark)
+ * Anything that is not a number gives 0.
+ */
+export function parseDecimal(text, decimalMark = '.') {
+  let clean = String(text ?? '').replace(/[^\d.,]/g, '');
+  const lastComma = clean.lastIndexOf(',');
+  const lastPeriod = clean.lastIndexOf('.');
+  let cents = '.';   // which character holds the cents; the other one is just thousands
+
+  if (lastComma >= 0 && lastPeriod >= 0) {
+    cents = lastComma > lastPeriod ? ',' : '.';
+  } else if (lastComma >= 0 || lastPeriod >= 0) {
+    const mark = lastComma >= 0 ? ',' : '.';
+    const marks = clean.split(mark).length - 1;
+    const digitsAfter = clean.length - clean.lastIndexOf(mark) - 1;
+    if (marks > 1) cents = '';                                       // 1.234.567 -> thousands only
+    else if (mark !== decimalMark && digitsAfter === 3) cents = '';   // "100.000" typed in euro
+    else cents = mark;
+  } else {
+    cents = '';
+  }
+
+  const thousands = cents === ',' ? /\./g : cents === '.' ? /,/g : /[.,]/g;
+  clean = clean.replace(thousands, '');
+  if (cents) clean = clean.replace(cents, '.');
+  const number = Number(clean);
+  return Number.isFinite(number) ? number : 0;
+}
