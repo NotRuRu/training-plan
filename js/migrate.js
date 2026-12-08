@@ -8,6 +8,25 @@ import { DEFAULT_REST_SECONDS } from './constants.js';
 
 export const CURRENT_VERSION = 3;
 
+/** True when the data was saved by a NEWER version of the app than this one.
+ *  It must never be converted or overwritten: this version does not understand it. */
+export function isNewerVersion(raw) {
+  return Boolean(raw) && typeof raw === 'object'
+    && typeof raw.version === 'number' && raw.version > CURRENT_VERSION;
+}
+
+/** Makes sure every part of a full save exists, so a damaged save cannot crash the screens. */
+export function fillMissingParts(data) {
+  if (!data || typeof data !== 'object') return data;
+  for (const key of ['folders', 'history', 'meals', 'shoppingList', 'bodyweight']) {
+    if (!Array.isArray(data[key])) data[key] = [];
+  }
+  if (!data.currency) data.currency = 'EUR';
+  if (data.openFolderIndex === undefined) data.openFolderIndex = null;
+  if (data.activeSession === undefined) data.activeSession = null;
+  return data;
+}
+
 const convertExercise = old => ({
   id: old.id,
   name: old.n,
@@ -87,7 +106,7 @@ function convertSession(old) {
  */
 export function migrateData(raw) {
   if (!raw || typeof raw !== 'object') return raw;
-  if (raw.version === CURRENT_VERSION) return raw;
+  if (raw.version === CURRENT_VERSION || isNewerVersion(raw)) return raw;
 
   const data = { version: CURRENT_VERSION };
   if ('app' in raw) data.app = raw.app;

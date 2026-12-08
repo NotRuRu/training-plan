@@ -292,9 +292,72 @@
   transition: width 1s linear;
 }
 
-/* Past zero the bar turns red and counts up */
-.rest-timer.overtime .rest-timer-fill {
-  background: var(--color-accent);
+/* ----- "Rest is over" popup ----- */
+
+.rest-alert {
+  text-align: center;
+}
+
+.rest-alert h2 {
+  margin: 0 0 var(--space-xs);
+  font-size: var(--font-size-heading);
+}
+
+.rest-alert p {
+  margin: 0 0 var(--space-lg);
+  color: var(--color-text-muted);
+}
+
+/* ----- Workout summary popup ----- */
+
+.summary-subtitle {
+  margin: 0 0 var(--space-lg);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.summary-section {
+  margin-top: var(--space-lg);
+}
+
+.summary-section h3 {
+  margin: 0 0 var(--space-xs);
+  font-size: var(--font-size-large);
+}
+
+.summary-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-body);
+}
+
+.summary-row b {
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.summary-note {
+  margin: 2px 0 var(--space-xs);
+  color: var(--color-text-faint);
+  font-size: var(--font-size-caption);
+}
+
+.summary-change {
+  padding: var(--space-sm) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.summary-change:first-of-type {
+  border-top: 0;
+}
+
+/* ----- Add folder ----- */
+
+.add-folder-button {
+  margin-top: var(--space-md);
 }
 
 /* ----- History list ----- */

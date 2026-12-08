@@ -63,8 +63,17 @@ export function sameText(first, second) {
   return String(first).trim().toLowerCase() === String(second).trim().toLowerCase();
 }
 
-/** The most impressive working set (kg x reps). Warm-ups only count when there is nothing else. */
+/** The most impressive working set: most weight x reps, then heavier, then more reps.
+ *  Bodyweight and timed sets have 0 kg, so for them the most reps (or seconds) wins.
+ *  Warm-ups only count when there is nothing else. */
 export function findBestSet(sets) {
+  const better = (a, b) => (b.kg * b.reps - a.kg * a.reps) || (b.kg - a.kg) || (b.reps - a.reps);
   const workingSets = sets.filter(set => !set.warmup);
-  return workingSets.sort((a, b) => b.kg * b.reps - a.kg * a.reps)[0] || sets[0];
+  return [...(workingSets.length ? workingSets : sets)].sort(better)[0];
+}
+
+/** Turns anything into a usable number: "12" -> 12, junk / Infinity / NaN -> the fallback. */
+export function toFiniteNumber(value, fallback = 0) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
 }

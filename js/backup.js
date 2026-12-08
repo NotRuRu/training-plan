@@ -2,9 +2,9 @@
 // by ADDING what is missing (nothing is ever overwritten or deleted).
 
 import { state, saveData } from './state.js';
-import { createId, sameText, toDateKey } from './utils.js';
+import { createId, sameText, toDateKey, toFiniteNumber } from './utils.js';
 import { MEAL_TAGS, DUPLICATE_WINDOW_MS } from './constants.js';
-import { migrateData } from './migrate.js';
+import { migrateData, isNewerVersion, CURRENT_VERSION } from './migrate.js';
 import { renderScreen } from './navigation.js';
 
 // The buttons in the Backup card. `key` is the name of the part inside state.data.
@@ -20,6 +20,9 @@ const selectedKeys = () => BACKUP_PARTS
   .map(part => part.key)
   .filter(key => state.backupSelection[key]);
 
+// A file saying "1000000000 sets" would freeze the workout screen, so sets are capped.
+const MAX_IMPORTED_SETS = 20;
+
 const summaryLine = (label, added, skipped) =>
   `${label}: ${added} added${skipped ? `, ${skipped} skipped` : ''}`;
 
@@ -32,7 +35,7 @@ export function exportSelectedData() {
   const keys = selectedKeys();
   if (!keys.length) return alert('Select at least one thing to export.');
 
-  const backup = { app: 'back-to-fit', version: 3, exportedAt: Date.now() };
+  const backup = { app: 'back-to-fit', version: CURRENT_VERSION, exportedAt: Date.now() };
   keys.forEach(key => { backup[key] = state.data[key]; });
   if (keys.includes('shoppingList')) backup.currency = state.data.currency;
 
@@ -49,8 +52,14 @@ export function exportSelectedData() {
 
 export function importBackupFile(file) {
   file.text().then(text => {
+    let parsed = null;
+    try { parsed = JSON.parse(text); } catch (error) { /* handled below */ }
+    if (isNewerVersion(parsed)) {
+      return alert('That backup was made by a newer version of Back to Fit. Update the app first, then import it again.');
+    }
+
     let backup = null;
-    try { backup = migrateData(JSON.parse(text)); } catch (error) { /* handled below */ }
+    try { backup = migrateData(parsed); } catch (error) { /* handled below */ }
 
     const hasAnyPart = backup && BACKUP_PARTS.some(part => Array.isArray(backup[part.key]));
     if (!hasAnyPart) return alert('That file is not a Back to Fit backup.');
@@ -76,6 +85,38 @@ export function importBackupFile(file) {
   });
 }
 
+/* ----- Cleaning. A backup file is not trusted: only plain strings and numbers get through. ----- */
+
+/** Sets of one exercise: numbers only (kg and reps can never carry text or markup). */
+export function sanitizeSets(sets, { withWarmupFlag = true } = {}) {
+  if (!Array.isArray(sets)) return [];
+  return sets
+    .filter(set => set && typeof set === 'object')
+    .map(set => {
+      const clean = { kg: Math.max(0, toFiniteNumber(set.kg)), reps: Math.max(0, toFiniteNumber(set.reps)) };
+      if (withWarmupFlag) clean.warmup = Boolean(set.warmup);
+      return clean;
+    });
+}
+
+/** One finished workout, rebuilt from scratch with only the fields the app uses. Returns null when unusable. */
+export function sanitizeHistoryEntry(entry) {
+  if (!entry || typeof entry !== 'object' || !Array.isArray(entry.exercises)) return null;
+  if (!Number.isFinite(entry.startedAt) || !Number.isFinite(entry.endedAt)) return null;
+
+  return {
+    id: String(entry.id ?? '').replace(/[^\w-]/g, '') || createId(),   // letters, digits, _ and - only
+    name: String(entry.name || 'Workout'),
+    startedAt: entry.startedAt,
+    endedAt: Math.max(entry.endedAt, entry.startedAt),
+    volume: Math.max(0, toFiniteNumber(entry.volume)),
+    exercises: entry.exercises
+      .filter(exercise => exercise && typeof exercise === 'object')
+      .map(exercise => ({ name: String(exercise.name || 'Exercise'), sets: sanitizeSets(exercise.sets) }))
+      .filter(exercise => exercise.sets.length),
+  };
+}
+
 /* ----- The merge functions. Each returns a one-line summary. ----- */
 
 /** Folders are matched by name (or position). A workout is skipped when you already
@@ -89,9 +130,13 @@ export function mergeWorkouts(importedFolders) {
 
   importedFolders.forEach((importedFolder, index) => {
     if (!importedFolder || !Array.isArray(importedFolder.workouts)) return;
-    const target = state.data.folders.find(folder => sameText(folder.name, importedFolder.name))
+    let target = state.data.folders.find(folder => sameText(folder.name, importedFolder.name))
       || state.data.folders[index]
       || state.data.folders[0];
+    if (!target) {   // you deleted every folder: bring the file's folder along
+      target = { name: String(importedFolder.name || 'Folder 1'), workouts: [] };
+      state.data.folders.push(target);
+    }
 
     importedFolder.workouts.forEach(workout => {
       if (!workout || !workout.name || !Array.isArray(workout.exercises)) return;
@@ -99,14 +144,14 @@ export function mergeWorkouts(importedFolders) {
       const exercises = workout.exercises.filter(exercise => exercise && exercise.name).map(exercise => ({
         id: createId(),
         name: String(exercise.name),
-        sets: +exercise.sets || 3,
+        sets: Math.min(MAX_IMPORTED_SETS, Math.max(1, Math.round(toFiniteNumber(exercise.sets) || 3))),
         repRange: String(exercise.repRange || '8-10'),
-        weight: +exercise.weight || 0,
-        increment: +exercise.increment || 0,
-        restSeconds: +exercise.restSeconds || 90,
-        hitStreak: +exercise.hitStreak || 0,
-        missStreak: +exercise.missStreak || 0,
-        lastSets: Array.isArray(exercise.lastSets) ? exercise.lastSets : null,
+        weight: Math.max(0, toFiniteNumber(exercise.weight)),
+        increment: Math.max(0, toFiniteNumber(exercise.increment)),
+        restSeconds: Math.max(0, toFiniteNumber(exercise.restSeconds)) || 90,
+        hitStreak: Math.max(0, toFiniteNumber(exercise.hitStreak)),
+        missStreak: Math.max(0, toFiniteNumber(exercise.missStreak)),
+        lastSets: Array.isArray(exercise.lastSets) ? sanitizeSets(exercise.lastSets, { withWarmupFlag: false }) : null,
       }));
 
       const sameNamed = target.workouts.filter(existing =>
@@ -133,12 +178,11 @@ export function mergeHistory(importedEntries) {
     history.some(entry => Math.abs(entry.startedAt - startedAt) <= DUPLICATE_WINDOW_MS);
   let added = 0;
 
-  importedEntries.forEach(entry => {
-    const isValid = entry && typeof entry.startedAt === 'number' && typeof entry.endedAt === 'number'
-      && Array.isArray(entry.exercises);
-    if (!isValid || knownIds.has(entry.id) || startsNearby(entry.startedAt)) return;
+  importedEntries.forEach(importedEntry => {
+    const entry = sanitizeHistoryEntry(importedEntry);
+    if (!entry || knownIds.has(entry.id) || startsNearby(entry.startedAt)) return;
 
-    history.push({ ...entry, volume: +entry.volume || 0 });
+    history.push(entry);
     knownIds.add(entry.id);
     added++;
   });
@@ -156,8 +200,8 @@ export function mergeMeals(importedMeals) {
       name: String(meal.name),
       description: String(meal.description || ''),
       tag: MEAL_TAGS.includes(meal.tag) ? meal.tag : 'Lunch',
-      calories: +meal.calories || 0,
-      protein: +meal.protein || 0,
+      calories: Math.max(0, toFiniteNumber(meal.calories)),
+      protein: Math.max(0, toFiniteNumber(meal.protein)),
       details: String(meal.details || ''),
     });
     added++;
@@ -170,7 +214,7 @@ export function mergeShoppingList(importedItems) {
   let added = 0;
   importedItems.forEach(item => {
     if (!item || !item.name || state.data.shoppingList.some(existing => sameText(existing.name, item.name))) return;
-    state.data.shoppingList.push({ id: createId(), name: String(item.name), price: +item.price || 0, checked: false });
+    state.data.shoppingList.push({ id: createId(), name: String(item.name), price: Math.max(0, toFiniteNumber(item.price)), checked: false });
     added++;
   });
   return summaryLine('Shoplist', added, importedItems.length - added);
@@ -182,9 +226,9 @@ export function mergeBodyweight(importedEntries) {
   let added = 0;
 
   importedEntries.forEach(entry => {
-    const isValid = entry && /^\d{4}-\d{2}-\d{2}$/.test(entry.date) && +entry.weight > 0;
+    const isValid = entry && /^\d{4}-\d{2}-\d{2}$/.test(entry.date) && toFiniteNumber(entry.weight) > 0;
     if (!isValid || loggedDates.has(entry.date)) return;
-    state.data.bodyweight.push({ date: entry.date, weight: +entry.weight });
+    state.data.bodyweight.push({ date: entry.date, weight: toFiniteNumber(entry.weight) });
     loggedDates.add(entry.date);
     added++;
   });

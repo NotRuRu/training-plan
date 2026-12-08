@@ -128,14 +128,13 @@
   vertical-align: -1px;
 }
 
-/* Square colours: the more you lifted that day, the brighter the square.
-   Used by the heatmap days and the legend boxes, so these rules must stay
-   BELOW .heatmap-day and .heatmap-legend-box. 
+/* A day you trained is filled in. Used by the heatmap days and the legend box.
+   Must stay BELOW .heatmap-day and .heatmap-legend-box. 
 */
-.heat-level-1 { background: rgba(var(--accent-rgb), 0.3); }
-.heat-level-2 { background: rgba(var(--accent-rgb), 0.55); }
-.heat-level-3 { background: rgba(var(--accent-rgb), 0.8); }
-.heat-level-4 { background: var(--color-accent-bright); }
+.heatmap-day.trained,
+.heatmap-legend-box.trained {
+  background: var(--color-accent-bright);
+}
 
 /* ----- Calendar popup ----- */
 

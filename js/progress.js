@@ -16,19 +16,6 @@ const getScreen = () => select('#progress-screen');
    ========================================================================== 
 */
 
-/** How bright a day's square is, 0 (rest day) to 4, relative to your biggest day. */
-function heatLevel(volume, biggestVolume) {
-  if (!volume) return 0;
-  const share = volume / biggestVolume;
-  if (share >= 0.75) return 4;
-  if (share >= 0.5) return 3;
-  if (share >= 0.25) return 2;
-  return 1;
-}
-
-/** Month names above the squares, each centred over its weeks.
- *  A month with only one visible week gets no label (too narrow). 
- */
 function renderMonthLabels(weekMonths) {
   let labels = '';
   for (let week = 0; week < weekMonths.length;) {
@@ -47,12 +34,7 @@ function renderMonthLabels(weekMonths) {
 }
 
 function buildHeatmap(history) {
-  const volumeByDay = {};
-  history.forEach(entry => {
-    const key = toDateKey(entry.startedAt);
-    volumeByDay[key] = (volumeByDay[key] || 0) + entry.volume;
-  });
-  const biggestVolume = Math.max(1, ...Object.values(volumeByDay));
+  const trainedDays = new Set(history.map(entry => toDateKey(entry.startedAt)));
 
   const now = new Date();
   const firstSunday = new Date(now);
@@ -76,8 +58,8 @@ function buildHeatmap(history) {
         squares += '<i class="heatmap-day future"></i>';
         continue;
       }
-      const level = heatLevel(volumeByDay[toDateKey(day)] || 0, biggestVolume);
-      squares += `<i class="heatmap-day ${level ? 'heat-level-' + level : ''}" title="${toDateKey(day)}"></i>`;
+      const dateKey = toDateKey(day);
+      squares += `<i class="heatmap-day ${trainedDays.has(dateKey) ? 'trained' : ''}" title="${dateKey}"></i>`;
     }
   }
   return { squares, monthLabels: renderMonthLabels(weekMonths) };
@@ -98,9 +80,9 @@ function renderBodyweightTable(recentEntries) {
     const difference = earlier ? entry.weight - earlier.weight : null;
     const changeText = difference === null ? '–' : (difference > 0 ? '+' : '') + difference.toFixed(1);
     return `
-      <tr data-date="${entry.date}">
-        <td>${entry.date}</td>
-        <td class="number-cell">${entry.weight} kg</td>
+      <tr data-date="${escapeHtml(entry.date)}">
+        <td>${escapeHtml(entry.date)}</td>
+        <td class="number-cell">${escapeHtml(entry.weight)} kg</td>
         <td class="number-cell">${changeText}</td>
       </tr>`;
   }).join('');
@@ -121,9 +103,7 @@ function renderProgress() {
 
   const { squares, monthLabels } = buildHeatmap(history);
   const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(name => `<span>${name}</span>`).join('');
-  const legend = 'Less <i class="heatmap-legend-box"></i><i class="heatmap-legend-box heat-level-1"></i>'
-    + '<i class="heatmap-legend-box heat-level-2"></i><i class="heatmap-legend-box heat-level-3"></i>'
-    + '<i class="heatmap-legend-box heat-level-4"></i> More';
+  const legend = 'Rest <i class="heatmap-legend-box"></i><i class="heatmap-legend-box trained"></i> Trained';
 
   const recentWeights = state.data.bodyweight.slice().reverse().slice(0, 12);
   const backupButtons = BACKUP_PARTS.map(part => `

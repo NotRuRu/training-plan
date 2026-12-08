@@ -1,4 +1,4 @@
-// The Train tab: the four folders, the workout cards inside them,
+// The Train tab: the folders (add, reorder, delete), the workout cards inside them,
 // and the preview popup you get when you tap a workout.
 
 import { state, saveData, findWorkout } from './state.js';
@@ -7,6 +7,7 @@ import { showForm, showActionSheet, createModal, isCloseClick } from './ui.js';
 import { getSegmentView, registerRenderer } from './navigation.js';
 import { startWorkout, renderWorkoutScreen, showExerciseForm } from './workout.js';
 import { renderHistory } from './history.js';
+import { addFolder, moveFolder, deleteFolder, moveWorkoutToFolder, moveWorkoutInFolder } from './folders.js';
 
 const getView = () => select('#workouts-view');
 
@@ -32,7 +33,7 @@ function renderWorkoutCard(workout) {
   const exerciseNames = workout.exercises.map(exercise => exercise.name).join(', ') || 'No exercises yet';
 
   return `
-    <div class="card workout-card" data-action="open-workout" data-workout-id="${workout.id}">
+    <div class="card workout-card" data-action="open-workout" data-workout-id="${escapeHtml(workout.id)}">
       <h3>${escapeHtml(workout.name)}</h3>
       <div class="workout-card-exercises">${escapeHtml(exerciseNames)}</div>
       ${isRunning ? '<span class="tag">In progress</span>' : ''}
@@ -62,7 +63,8 @@ function renderFolder(folder, folderIndex) {
 }
 
 export function renderFolders() {
-  getView().innerHTML = state.data.folders.map(renderFolder).join('');
+  getView().innerHTML = state.data.folders.map(renderFolder).join('')
+    + '<button class="button-add add-folder-button" data-action="add-folder">+ Add folder</button>';
 }
 
 /* ==========================================================================
@@ -71,15 +73,53 @@ export function renderFolders() {
 */
 
 function showFolderMenu(folderIndex) {
-  const folder = state.data.folders[folderIndex];
+  const folders = state.data.folders;
+  const folder = folders[folderIndex];
   const actions = [
     { label: 'Rename folder', run: () => renameFolder(folderIndex) },
     { label: 'Add workout', run: () => addWorkout(folderIndex) },
   ];
+  if (folderIndex > 0) actions.push({ label: 'Move folder up', run: () => shiftFolder(folderIndex, -1) });
+  if (folderIndex < folders.length - 1) actions.push({ label: 'Move folder down', run: () => shiftFolder(folderIndex, 1) });
   if (folder.workouts.length) {
     actions.push({ label: 'Delete all workouts', danger: true, run: () => deleteAllWorkouts(folderIndex) });
   }
+  if (folders.length > 1) {   // always keep one folder, so there is somewhere to put workouts
+    actions.push({ label: 'Delete folder', danger: true, run: () => confirmDeleteFolder(folderIndex) });
+  }
   showActionSheet(folder.name, actions);
+}
+
+function askForNewFolder() {
+  showForm({
+    title: 'New folder',
+    fields: [{ name: 'name', label: 'Name', value: '' }],
+    onSave: values => {
+      if (!values.name) return;
+      addFolder(state.data, values.name);   // opens the new folder too
+      saveData();
+      renderFolders();
+    },
+  });
+}
+
+function shiftFolder(folderIndex, direction) {
+  if (!moveFolder(state.data, folderIndex, direction)) return;
+  saveData();
+  renderFolders();
+}
+
+function confirmDeleteFolder(folderIndex) {
+  const folder = state.data.folders[folderIndex];
+  const count = folder.workouts.length;
+  const message = count
+    ? `Delete the folder "${folder.name}" and its ${count} workout${count === 1 ? '' : 's'}? Your history is kept. This can't be undone.`
+    : `Delete the empty folder "${folder.name}"?`;
+  if (!confirm(message)) return;
+
+  deleteFolder(state.data, folderIndex);
+  saveData();
+  renderFolders();
 }
 
 function renameFolder(folderIndex) {
@@ -145,9 +185,9 @@ function showWorkoutPopup(workoutId) {
   const reopen = () => { renderFolders(); showWorkoutPopup(workout.id); };
 
   const exerciseRows = workout.exercises.map(exercise => `
-    <div class="preview-exercise" data-action="edit-exercise" data-exercise-id="${exercise.id}">
-      <b>${exercise.sets} × ${escapeHtml(exercise.name)}</b>
-      <small>${escapeHtml(exercise.repRange)} reps${exercise.weight ? ' · ' + exercise.weight + ' kg' : ''}</small>
+    <div class="preview-exercise" data-action="edit-exercise" data-exercise-id="${escapeHtml(exercise.id)}">
+      <b>${escapeHtml(exercise.sets)} × ${escapeHtml(exercise.name)}</b>
+      <small>${escapeHtml(exercise.repRange)} reps${exercise.weight ? ' · ' + escapeHtml(exercise.weight) + ' kg' : ''}</small>
     </div>`).join('');
 
   const { backdrop, close } = createModal(`
@@ -182,7 +222,15 @@ function showWorkoutPopup(workoutId) {
 }
 
 function showEditWorkoutMenu(workout, folder, reopen) {
-  showActionSheet(workout.name, [
+  const position = folder.workouts.indexOf(workout);
+  const shift = direction => {
+    moveWorkoutInFolder(folder, workout.id, direction);
+    saveData();
+    renderFolders();
+    reopen();
+  };
+
+  const actions = [
     {
       label: 'Rename workout',
       run: () => showForm({
@@ -198,18 +246,40 @@ function showEditWorkoutMenu(workout, folder, reopen) {
       }),
     },
     { label: 'Add exercise', run: () => showExerciseForm(workout, null, reopen) },
-    {
-      label: 'Delete workout',
-      danger: true,
-      run: () => {
-        if (!confirm(`Delete "${workout.name}"?`)) return reopen();
-        folder.workouts = folder.workouts.filter(candidate => candidate !== workout);
-        if (state.data.activeSession?.workoutId === workout.id) state.data.activeSession = null;
-        saveData();
-        renderFolders();
-      },
+  ];
+  if (position > 0) actions.push({ label: 'Move up in folder', run: () => shift(-1) });
+  if (position < folder.workouts.length - 1) actions.push({ label: 'Move down in folder', run: () => shift(1) });
+  if (state.data.folders.length > 1) {
+    actions.push({ label: 'Move to another folder', run: () => showMoveWorkoutSheet(workout, folder) });
+  }
+  actions.push({
+    label: 'Delete workout',
+    danger: true,
+    run: () => {
+      if (!confirm(`Delete "${workout.name}"?`)) return reopen();
+      folder.workouts = folder.workouts.filter(candidate => candidate !== workout);
+      if (state.data.activeSession?.workoutId === workout.id) state.data.activeSession = null;
+      saveData();
+      renderFolders();
     },
-  ]);
+  });
+  showActionSheet(workout.name, actions);
+}
+
+/** Lists every OTHER folder. The workout goes to the end of the one you pick, and that folder opens. */
+function showMoveWorkoutSheet(workout, folder) {
+  const destinations = state.data.folders
+    .map((candidate, index) => ({ candidate, index }))
+    .filter(({ candidate }) => candidate !== folder);
+
+  showActionSheet('Move to which folder?', destinations.map(({ candidate, index }) => ({
+    label: candidate.name,
+    run: () => {
+      moveWorkoutToFolder(state.data, workout.id, index);
+      saveData();
+      renderFolders();
+    },
+  })));
 }
 
 /* ==========================================================================
@@ -227,6 +297,7 @@ function handleClick(event) {
   switch (target.dataset.action) {
     case 'folder-menu': return showFolderMenu(folderIndex);
     case 'add-workout': return addWorkout(folderIndex);
+    case 'add-folder': return askForNewFolder();
     case 'open-workout': return showWorkoutPopup(target.dataset.workoutId);
     case 'toggle-folder':
       state.data.openFolderIndex = state.data.openFolderIndex === folderIndex ? null : folderIndex;

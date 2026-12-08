@@ -8,6 +8,13 @@ import { createModal, isCloseClick } from './ui.js';
 
 const getView = () => select('#history-view');
 
+/** "6.95K kg" for lifts with weight, or "12 sets" when there was no weight (bodyweight-only days). */
+function describeLoad(entry) {
+  if (entry.volume > 0) return formatVolume(entry.volume) + ' kg';
+  const setCount = entry.exercises.reduce((sum, exercise) => sum + exercise.sets.filter(set => !set.warmup).length, 0);
+  return setCount + (setCount === 1 ? ' set' : ' sets');
+}
+
 function renderHistoryCard(entry) {
   const startDate = new Date(entry.startedAt);
   const dateText = startDate.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
@@ -18,17 +25,17 @@ function renderHistoryCard(entry) {
     return `
       <div class="history-exercise">
         <span>${exercise.sets.length}× ${escapeHtml(exercise.name)}</span>
-        <b>${best.kg ? best.kg + ' kg' : 'BW'} × ${best.reps}</b>
+        <b>${best.kg ? escapeHtml(best.kg) + ' kg' : 'BW'} × ${escapeHtml(best.reps)}</b>
       </div>`;
   }).join('');
 
   return `
     <div class="card history-card">
-      <button class="history-delete-button" data-action="delete-entry" data-entry-id="${entry.id}" aria-label="Delete">×</button>
+      <button class="history-delete-button" data-action="delete-entry" data-entry-id="${escapeHtml(entry.id)}" aria-label="Delete">×</button>
       <h3>${escapeHtml(entry.name)}</h3>
       <div class="history-date">${dateText} at ${timeText}</div>
       ${exerciseLines}
-      <div class="history-footer">${formatDuration(entry.endedAt - entry.startedAt)} · ${formatVolume(entry.volume)} kg</div>
+      <div class="history-footer">${formatDuration(entry.endedAt - entry.startedAt)} · ${describeLoad(entry)}</div>
     </div>`;
 }
 
@@ -84,7 +91,7 @@ function describeDay(dateKey, workoutsByDay) {
   const workouts = workoutsByDay[dateKey];
 
   const lines = workouts
-    ? workouts.map(entry => `<div>${escapeHtml(entry.name)} · ${formatDuration(entry.endedAt - entry.startedAt)} · ${formatVolume(entry.volume)} kg</div>`).join('')
+    ? workouts.map(entry => `<div>${escapeHtml(entry.name)} · ${formatDuration(entry.endedAt - entry.startedAt)} · ${describeLoad(entry)}</div>`).join('')
     : '<div>No workout</div>';
   return `<b class="calendar-info-title">${title}</b>${lines}`;
 }

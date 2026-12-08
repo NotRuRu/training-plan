@@ -51,3 +51,13 @@ export const CURRENCIES = [
   'USD — US Dollar (United States)',
   'VND — Vietnamese Dong (Vietnam)',
 ];
+
+// Finishing a workout: tap Finish within this time of your last ticked set and the workout ends "now". 
+// Tap it later (a forgotten Finish) and the workout ends at your last ticked set.
+export const FINISH_GRACE_MS = 15 * 60 * 1000;
+
+// The "Rest is over" popup.
+export const REST_ALERT_VIBRATION = [300, 150, 300, 150, 300];   // buzz, pause, buzz, pause, buzz (ms)
+export const REST_ALERT_REPEAT_MS = 3000;                         // buzz again this often while the popup is open ...
+export const REST_ALERT_MAX_REPEATS = 5;                          // ... but stop after this many repeats
+export const REST_ALERT_STALE_MS = 10 * 60 * 1000;                // a rest that ended longer ago than this shows no popup

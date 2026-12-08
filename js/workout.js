@@ -2,12 +2,12 @@
 // editing exercises, and finishing (which saves the workout to History).
 
 import { state, saveData, findWorkout } from './state.js';
-import {
-  select, createId, escapeHtml, formatClock, parseClockTime, repRangeBottom,
-} from './utils.js';
-import { DEFAULT_REST_SECONDS } from './constants.js';
-import { showForm } from './ui.js';
+import { select, createId, escapeHtml, formatClock, parseClockTime, repRangeBottom, } from './utils.js';
+import { DEFAULT_REST_SECONDS, REST_ALERT_VIBRATION, REST_ALERT_REPEAT_MS, REST_ALERT_MAX_REPEATS, REST_ALERT_STALE_MS, } from './constants.js';
+import { showForm, createModal, isCloseClick } from './ui.js';
 import { updateExerciseAfterWorkout } from './progression.js';
+import { workoutEndTime } from './duration.js';
+import { buildSummary, showSummaryPopup } from './summary.js';
 import { renderScreen, setSegmentView } from './navigation.js';
 
 const getView = () => select('#workouts-view');
@@ -35,6 +35,7 @@ export function startWorkout(workoutId) {
 function leaveWorkout() {
   state.openWorkoutId = null;
   renderScreen('train');
+  syncWakeLock();
 }
 
 function discardSession() {
@@ -49,7 +50,7 @@ function discardSession() {
    ========================================================================== 
 */
 
-const createEmptySet = kg => ({ kg, reps: '', done: false, warmup: false });
+const createEmptySet = kg => ({ kg, reps: '', done: false, doneAt: null, warmup: false });
 
 /** The sets logged so far for an exercise (created on first use). */
 function getSessionSets(exercise) {
@@ -64,6 +65,7 @@ function toggleSetDone(exercise, setIndex) {
   const session = state.data.activeSession;
   const set = getSessionSets(exercise)[setIndex];
   set.done = !set.done;
+  set.doneAt = set.done ? Date.now() : null;   // used to work out when the workout really ended
 
   if (set.done) {
     // An empty reps box means "same as last time" (or the bottom of the range the first time)
@@ -74,7 +76,6 @@ function toggleSetDone(exercise, setIndex) {
       setIndex,
       startedAt: Date.now(),
       totalSeconds: exercise.restSeconds || DEFAULT_REST_SECONDS,
-      finished: false,
     };
   } else if (session.rest?.exerciseId === exercise.id && session.rest.setIndex === setIndex) {
     session.rest = null;   // unticking a set cancels its rest timer
@@ -118,13 +119,13 @@ function renderRestTimer(exercise, setIndex) {
 
 function renderSetRow(exercise, set, index) {
   const previous = exercise.lastSets?.[index];
-  const repsHint = previous ? previous.reps : repRangeBottom(exercise.repRange);
+  const repsHint = escapeHtml(previous ? previous.reps : repRangeBottom(exercise.repRange));
 
   return `
     <div class="set-row ${set.done ? 'done' : ''}" data-set-index="${index}">
       <div class="set-number ${set.warmup ? 'warmup' : ''}" data-action="toggle-warmup">${set.warmup ? 'W' : index + 1}</div>
-      <input type="number" inputmode="decimal" step="any" data-field="kg" value="${set.kg || ''}" placeholder="BW">
-      <input type="number" inputmode="numeric" data-field="reps" value="${set.reps}" placeholder="${repsHint}">
+      <input type="number" inputmode="decimal" step="any" data-field="kg" value="${escapeHtml(set.kg || '')}" placeholder="BW">
+      <input type="number" inputmode="numeric" data-field="reps" value="${escapeHtml(set.reps)}" placeholder="${repsHint}">
       <div class="set-check ${set.done ? 'done' : ''}" data-action="toggle-done">✓</div>
     </div>
     ${renderRestTimer(exercise, index)}`;
@@ -133,14 +134,14 @@ function renderSetRow(exercise, set, index) {
 function renderExercise(exercise) {
   const previous = exercise.lastSets;
   const lastText = previous
-    ? ' · last: ' + previous.map(set => (set.kg ? set.kg + '×' : 'BW×') + set.reps).join(', ')
+    ? ' · last: ' + previous.map(set => (set.kg ? escapeHtml(set.kg) + '×' : 'BW×') + escapeHtml(set.reps)).join(', ')
     : '';
   const setRows = getSessionSets(exercise).map((set, index) => renderSetRow(exercise, set, index)).join('');
 
   return `
-    <div class="exercise" data-exercise-id="${exercise.id}">
+    <div class="exercise" data-exercise-id="${escapeHtml(exercise.id)}">
       <button class="exercise-name" data-action="edit-exercise">${escapeHtml(exercise.name)}</button>
-      <div class="exercise-meta">${exercise.sets} × ${escapeHtml(exercise.repRange)}${lastText}</div>
+      <div class="exercise-meta">${escapeHtml(exercise.sets)} × ${escapeHtml(exercise.repRange)}${lastText}</div>
       <div class="set-row set-row-header"><span>Set</span><span>kg</span><span>Reps</span><span>✓</span></div>
       ${setRows}
       <button class="button-add add-set-button" data-action="add-set">+ Add set</button>
@@ -170,7 +171,7 @@ export function renderWorkoutScreen() {
     <button class="button-add add-exercise-button" data-action="add-exercise">+ Add exercise</button>
     <button class="button-secondary button-danger" data-action="discard">Discard session</button>`;
 
-  keepScreenAwake();
+  syncWakeLock();
   updateTimers();
 }
 
@@ -179,11 +180,43 @@ export function renderWorkoutScreen() {
    ========================================================================== 
 */
 
-function keepScreenAwake() {
-  try {
-    navigator.wakeLock?.request('screen').catch(() => {});
-  } catch (error) { /* not supported: fine */ }
+/* ----- Keeping the screen on ----- */
+
+let wakeLock = null;
+let wakeLockPending = false;
+
+const isWorkoutScreenVisible = () => Boolean(state.openWorkoutId)
+  && select('#train-screen').classList.contains('active')
+  && !select('#workouts-view').hidden;
+
+function releaseWakeLock() {
+  const lock = wakeLock;
+  wakeLock = null;
+  if (lock) lock.release().catch(() => {});
 }
+
+function requestWakeLock() {
+  if (wakeLock || wakeLockPending || !navigator.wakeLock || document.hidden) return;
+
+  wakeLockPending = true;
+  navigator.wakeLock.request('screen')
+    .then(lock => {
+      wakeLockPending = false;
+      if (!isWorkoutScreenVisible()) return lock.release().catch(() => {});   // you left while it was starting
+      wakeLock = lock;
+      lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+    })
+    .catch(() => { wakeLockPending = false; });   // not supported or refused: fine
+}
+
+/** The screen stays on only while the workout screen is showing. Safe to call as often as you like:
+ *  it keeps at most one lock, and lets go of it when you leave the workout screen. */
+function syncWakeLock() {
+  if (isWorkoutScreenVisible()) requestWakeLock();
+  else releaseWakeLock();
+}
+
+/* ----- The clock and the running rest bar ----- */
 
 function updateTimers() {
   const session = state.data.activeSession;
@@ -196,18 +229,77 @@ function updateTimers() {
   const rest = session.rest;
   if (!bar || !rest) return;
 
-  const secondsLeft = rest.totalSeconds - (Date.now() - rest.startedAt) / 1000;
-  const isOvertime = secondsLeft <= 0;
+  const secondsLeft = Math.max(0, rest.totalSeconds - (Date.now() - rest.startedAt) / 1000);
+  bar.querySelector('.rest-timer-fill').style.width = (secondsLeft / rest.totalSeconds) * 100 + '%';
+  bar.querySelector('span').textContent = formatClock(Math.ceil(secondsLeft));
+}
 
-  bar.querySelector('.rest-timer-fill').style.width = (isOvertime ? 100 : (secondsLeft / rest.totalSeconds) * 100) + '%';
-  bar.querySelector('span').textContent = isOvertime ? '+' + formatClock(-secondsLeft) : formatClock(Math.ceil(secondsLeft));
-  bar.classList.toggle('overtime', isOvertime);
+/* ----- When the rest runs out ----- */
 
-  if (isOvertime && !rest.finished) {   // buzz once when the time is up (Android only)
-    rest.finished = true;
-    saveData();
-    navigator.vibrate?.([200, 100, 200]);
+let restAlertOpen = false;
+
+/** Runs every second, on every tab (the countdown may end while you are looking at something else). */
+function checkRestTimer() {
+  const session = state.data.activeSession;
+  const rest = session?.rest;
+  if (!rest) return;
+
+  const overdueMs = Date.now() - rest.startedAt - rest.totalSeconds * 1000;
+  if (overdueMs < 0) return;
+
+  session.rest = null;
+  saveData();
+
+  // Put the bar back to its waiting look WITHOUT redrawing the screen, so a rep count
+  // you are typing right now is not lost.
+  const bar = select('.rest-timer.running');
+  if (bar) {
+    bar.classList.remove('running');
+    bar.innerHTML = `<span>${formatClock(rest.totalSeconds)}</span>`;
   }
+
+  // The app was closed when the rest ended and opened long after: a popup would only be noise
+  if (overdueMs > REST_ALERT_STALE_MS) return;
+  showRestOverAlert(session, rest);
+}
+
+function describeNextSet(session, rest) {
+  const { workout } = findWorkout(session.workoutId);
+  const exercise = workout?.exercises.find(candidate => candidate.id === rest.exerciseId);
+  if (!exercise) return 'Time for your next set.';
+
+  return rest.setIndex + 1 < getSessionSets(exercise).length
+    ? `Next up: ${exercise.name}, set ${rest.setIndex + 2}.`
+    : `${exercise.name} is done. Move on to the next exercise.`;
+}
+
+/** A popup that also buzzes the phone (Android; iPhones do not allow vibration, so they get the popup only). */
+function showRestOverAlert(session, rest) {
+  if (restAlertOpen) return;
+  restAlertOpen = true;
+
+  const { backdrop, close } = createModal(`
+    <div class="rest-alert">
+      <h2>Rest is over</h2>
+      <p>${escapeHtml(describeNextSet(session, rest))}</p>
+      <button class="button-primary" data-action="close">Start next set</button>
+    </div>`);
+
+  const buzz = () => navigator.vibrate?.(REST_ALERT_VIBRATION);
+  buzz();
+  let repeats = 0;
+  const repeater = setInterval(() => {
+    if (++repeats > REST_ALERT_MAX_REPEATS) return clearInterval(repeater);
+    buzz();
+  }, REST_ALERT_REPEAT_MS);
+
+  backdrop.onclick = event => {
+    if (!isCloseClick(event, backdrop)) return;
+    clearInterval(repeater);
+    navigator.vibrate?.(0);   // stop any buzz still going
+    restAlertOpen = false;
+    close();
+  };
 }
 
 function showRestForm(exercise) {
@@ -297,6 +389,8 @@ function showEditWorkoutForm(workout, folder) {
 function finishWorkout(workout) {
   const session = state.data.activeSession;
   const loggedExercises = [];
+  const progressionChanges = [];
+  const doneTimes = [];
   let volume = 0;
 
   workout.exercises.forEach(exercise => {
@@ -307,29 +401,37 @@ function finishWorkout(workout) {
       name: exercise.name,
       sets: doneSets.map(set => ({ kg: set.kg || 0, reps: set.reps || 0, warmup: set.warmup })),
     });
+    doneSets.forEach(set => doneTimes.push(set.doneAt));
     doneSets
       .filter(set => !set.warmup)
       .forEach(set => { volume += (set.kg || 0) * (set.reps || 0); });
 
-    updateExerciseAfterWorkout(exercise, doneSets);
+    const change = updateExerciseAfterWorkout(exercise, doneSets);
+    if (change) progressionChanges.push({ ...change, exercise });
   });
 
   if (!loggedExercises.length) return alert('Tick at least one set before finishing.');
 
-  state.data.history.unshift({
+  const startedAt = session.startedAt || Date.now();
+  const entry = {
     id: createId(),
     name: workout.name,
-    startedAt: session.startedAt,
-    endedAt: Date.now(),
+    startedAt,
+    endedAt: workoutEndTime(startedAt, doneTimes),
     exercises: loggedExercises,
     volume,
-  });
+  };
+  const summary = buildSummary(entry, state.data.history, progressionChanges);   // before the entry joins History
+
+  state.data.history.unshift(entry);
   state.data.activeSession = null;
   state.openWorkoutId = null;
   saveData();
 
   setSegmentView('train-segments', 'history');
   renderScreen('train');
+  syncWakeLock();
+  showSummaryPopup(summary);
 }
 
 /* ==========================================================================
@@ -380,10 +482,10 @@ export function initWorkout() {
   getView().addEventListener('click', handleClick);
   getView().addEventListener('change', handleInput);
 
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && state.openWorkoutId) keepScreenAwake();
-  });
+  document.addEventListener('visibilitychange', syncWakeLock);   // the browser drops the lock when the page is hidden
   setInterval(() => {
+    checkRestTimer();
     if (state.openWorkoutId) updateTimers();
+    syncWakeLock();
   }, 1000);
 }

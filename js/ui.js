@@ -97,3 +97,21 @@ export function showActionSheet(title, actions) {
     }
   };
 }
+
+/* ----- "Could not save" warning ----- */
+
+let saveWarningHiddenUntil = 0;
+
+/** A red banner at the top. Tap it to hide it for five minutes (so it does not nag on every tap). */
+export function showSaveWarning() {
+  if (Date.now() < saveWarningHiddenUntil || document.querySelector('.save-warning')) return;
+
+  const banner = document.createElement('button');
+  banner.className = 'save-warning';
+  banner.textContent = "Your latest changes couldn't be saved. The phone's storage may be full. Export a backup from Progress. Tap to hide.";
+  banner.onclick = () => {
+    saveWarningHiddenUntil = Date.now() + 5 * 60 * 1000;
+    banner.remove();
+  };
+  document.body.appendChild(banner);
+}

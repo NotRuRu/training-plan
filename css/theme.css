@@ -15,7 +15,7 @@
   --color-text-muted: #BDB2A0;
   --color-text-faint: #9A907F;
   --color-accent: #C1443D;           /* red: main buttons, selected chips */
-  --color-accent-bright: #E2574F;    /* strongest heatmap square */
+  --color-accent-bright: #E2574F;    /* days you trained, in the heatmap */
   --color-gold: #B08D4F;             /* tags, links, rest timer */
   --color-success: #7C9B5C;          /* finished sets, calendar check marks */
   --color-white: #FFFFFF;

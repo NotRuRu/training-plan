@@ -7,7 +7,7 @@
 //    CACHE_NAME, and NEW file to APP_SHELL.
 //   The phone then downloads the whole new set and shows "New version available".
 
-const CACHE_NAME = 'back-to-fit-v0.5.1';
+const CACHE_NAME = 'back-to-fit-v0.6.0';
 
 const APP_SHELL = [
   './',
@@ -31,6 +31,9 @@ const APP_SHELL = [
   './js/train.js',
   './js/workout.js',
   './js/progression.js',
+  './js/duration.js',
+  './js/summary.js',
+  './js/folders.js',
   './js/history.js',
   './js/eat.js',
   './js/progress.js',

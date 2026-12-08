@@ -18,19 +18,19 @@ function renderEat() {
 
 function renderMealCard(meal) {
   const nutrition = [
-    meal.calories ? `${meal.calories} kcal` : '',
-    meal.protein ? `${meal.protein}g protein` : '',
+    meal.calories ? `${escapeHtml(meal.calories)} kcal` : '',
+    meal.protein ? `${escapeHtml(meal.protein)}g protein` : '',
   ].filter(Boolean).join(' · ');
 
   return `
-    <div class="card meal-card" data-meal-id="${meal.id}">
+    <div class="card meal-card" data-meal-id="${escapeHtml(meal.id)}">
       <div class="row row-spread meal-card-title"><h3>${escapeHtml(meal.name)}</h3></div>
       <div class="meal-description">${escapeHtml(meal.description)}</div>
       <div class="meal-nutrition">${nutrition} <span class="tag">${escapeHtml(meal.tag)}</span></div>
       <div class="meal-details">
         <div class="meal-details-text">${escapeHtml(meal.details) || 'No details yet.'}</div>
         <div class="meal-edit-row">
-          <button class="button-secondary" data-action="edit-meal" data-meal-id="${meal.id}">Edit meal</button>
+          <button class="button-secondary" data-action="edit-meal" data-meal-id="${escapeHtml(meal.id)}">Edit meal</button>
         </div>
       </div>
     </div>`;
@@ -123,7 +123,7 @@ function renderShopping() {
   const stillToBuy = items.filter(item => !item.checked).reduce((sum, item) => sum + item.price, 0);
 
   const itemRows = items.map(item => `
-    <div class="shopping-item ${item.checked ? 'checked' : ''}" data-item-id="${item.id}">
+    <div class="shopping-item ${item.checked ? 'checked' : ''}" data-item-id="${escapeHtml(item.id)}">
       <input type="checkbox" ${item.checked ? 'checked' : ''}>
       <span>${escapeHtml(item.name)}</span>
       <b>${formatMoney(item.price)}</b>

@@ -37,3 +37,8 @@ if (session && findWorkout(session.workoutId).workout) state.openWorkoutId = ses
 
 registerServiceWorker();
 switchTab('progress');   // the screen the app opens on: 'train', 'eat' or 'progress'
+
+if (state.saveBlocked) {
+  alert('Your saved data was made by a newer version of Back to Fit. '
+    + 'Close the app and open it again to update. Nothing is saved until then, so your data stays safe.');
+}

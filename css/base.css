@@ -381,6 +381,26 @@ textarea:focus {
   width: var(--tap-size);
 }
 
+/* ----- "Could not save" warning (top of the screen, above popups) ----- */
+
+.save-warning {
+  position: fixed;
+  top: calc(var(--safe-top) + var(--space-sm));
+  left: var(--page-padding);
+  right: var(--page-padding);
+  z-index: 60;
+  max-width: 452px;
+  margin: 0 auto;
+  padding: var(--space-md);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--color-accent);
+  box-shadow: 0 8px 24px var(--color-shadow);
+  color: var(--color-white);
+  font: 600 var(--font-size-body) var(--font-family);
+  text-align: left;
+}
+
 /* ----- "New version available" banner ----- */
 
 .update-banner {
